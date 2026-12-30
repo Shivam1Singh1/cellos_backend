@@ -15,7 +15,7 @@ from __future__ import annotations
 import frappe
 
 from cellos_backend.repo import ALL_ROWS, guarded_get_list
-from cellos_backend.services.scope import assert_patient, current_scope
+from cellos_backend.services.scope import assert_patient, clean_required_id, current_scope
 
 DOCTYPE = "Follow Up"
 PATIENT_FIELD = "patient"
@@ -128,8 +128,7 @@ def detail(name: str) -> dict:
 	Child tables are reported as a count rather than dumped: the old modal
 	rendered them as "[object Object]".
 	"""
-	if not name:
-		raise frappe.ValidationError("A follow-up is required.")
+	name = clean_required_id(name, "follow-up")
 
 	scope = current_scope()
 

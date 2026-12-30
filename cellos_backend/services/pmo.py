@@ -33,6 +33,7 @@ from cellos_backend.domain.pmo import (
 )
 from cellos_backend.repo import directory as directory_repo
 from cellos_backend.repo import pmo as pmo_repo
+from cellos_backend.services.scope import clean_required_id
 
 #: Longest search term accepted. Long enough for any real id, short enough that
 #: a pasted blob cannot become a `LIKE %...%` over the whole table.
@@ -207,9 +208,10 @@ def _assert_hospital_exists(hospital: str) -> str:
 	one that is not a hospital are refused identically, which keeps this from
 	being a way to probe what exists.
 	"""
-	hospital = _clean_term(hospital)
-	if not hospital:
-		raise frappe.ValidationError("A hospital is required.")
+	# Same normaliser every other endpoint uses, so a blank or whitespace-only
+	# id is refused identically here and on the hospital dashboard. Length is
+	# still bounded by `_clean_term` for search terms, which this is not.
+	hospital = clean_required_id(hospital, "hospital")
 
 	name = pmo_repo.hospital_display_name(hospital)
 	if not name:

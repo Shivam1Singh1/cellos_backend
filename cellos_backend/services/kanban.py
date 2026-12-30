@@ -16,6 +16,7 @@ from cellos_backend.repo import kanban as kanban_repo
 from cellos_backend.repo import patients as patients_repo
 from cellos_backend.services.scope import (
 	assert_hospital,
+	clean_optional_id,
 	current_scope,
 	visible_hospital_names,
 )
@@ -48,10 +49,14 @@ def board(hospital: str | None = None, column_limit: object = DEFAULT_COLUMN_LIM
 
 	Six bulk reads whatever the cohort size: the patient list, then one per
 	source. Nothing is queried per patient.
+
+	Omitting the hospital asks for every hospital in scope. Sending a blank one
+	is refused rather than silently taking that path - see `domain.ids`.
 	"""
 	scope = current_scope()
+	hospital = clean_optional_id(hospital, "hospital")
 
-	if hospital:
+	if hospital is not None:
 		assert_hospital(scope, hospital)
 		hospitals = None
 	else:

@@ -1,0 +1,8 @@
+# This tree lives on a WSL filesystem but is reached from Windows git, which
+# has core.autocrlf=true. Store LF in the repository so the app is byte-identical
+# wherever it is checked out; the bench that runs it is Linux.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary

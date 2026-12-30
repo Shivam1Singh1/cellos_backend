@@ -18,6 +18,7 @@ from cellos_backend.services.scope import (
 	Scope,
 	assert_doctor,
 	assert_hospital,
+	clean_optional_id,
 	current_scope,
 	visible_hospital_names,
 )
@@ -152,16 +153,18 @@ def create_hospital(payload: dict) -> dict:
 def hospital_metrics(hospital: str | None = None) -> dict:
 	"""The figures, for one hospital or for everything in scope.
 
-	An empty `hospital` means "all of mine". That is not a wider query: it is
-	the scope `current_scope()` already resolved, so a Hospital Admin asking
-	for everything gets their own hospitals and nothing else.
+	An *omitted* `hospital` means "all of mine". That is not a wider query: it
+	is the scope `current_scope()` already resolved, so a Hospital Admin asking
+	for everything gets their own hospitals and nothing else. A *blank* one is
+	a malformed request and is refused - see `domain.ids`.
 
 	Patient ids are fetched once and reused for the infusion count rather than
 	queried twice, which is what the old page did.
 	"""
 	scope = current_scope()
+	hospital = clean_optional_id(hospital, "hospital")
 
-	if hospital:
+	if hospital is not None:
 		assert_hospital(scope, hospital)
 		patient_ids = patients_repo.patient_names(hospital=hospital)
 		leukapheresis = patients_repo.count_patients_with_leukapheresis(hospital=hospital)
@@ -183,10 +186,14 @@ def list_doctors(hospital: str | None = None) -> dict:
 
 	The counts are attributed from three bulk reads - patients, In - Bound,
 	Supply Chain - rather than three queries per doctor.
+
+	As with `hospital_metrics`, omitting the hospital asks for everything in
+	scope and sending a blank one is refused.
 	"""
 	scope = current_scope()
+	hospital = clean_optional_id(hospital, "hospital")
 
-	if hospital:
+	if hospital is not None:
 		assert_hospital(scope, hospital)
 		doctors = directory_repo.list_doctors(hospital)
 		patient_rows = patients_repo.patient_rows(hospital=hospital)

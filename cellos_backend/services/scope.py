@@ -19,6 +19,7 @@ from cellos_backend.domain.access import (
 	ACCESS_NONE,
 	resolve_access,
 )
+from cellos_backend.domain.ids import BlankIdentifier, optional_id, required_id
 from cellos_backend.repo import directory as directory_repo
 from cellos_backend.repo import journey as journey_repo
 from cellos_backend.repo import scope as scope_repo
@@ -81,10 +82,40 @@ def visible_hospital_names(scope: Scope) -> list[str] | None:
 	return None if not scope.is_restricted else list(scope.hospitals)
 
 
+def clean_required_id(value: object, label: str) -> str:
+	"""A usable id, or `frappe.ValidationError` for a 400.
+
+	The rule lives in `domain.ids`, which knows no transport; this is the one
+	place it becomes an HTTP answer, so every endpoint refuses a blank id the
+	same way and with the same status.
+	"""
+	try:
+		return required_id(value, label)
+	except BlankIdentifier as exc:
+		raise frappe.ValidationError(str(exc)) from exc
+
+
+def clean_optional_id(value: object, label: str) -> str | None:
+	"""An id that may be absent. `None` means "everything in scope".
+
+	Absent and blank are deliberately different: see `domain.ids`. Omitting the
+	parameter asks for the caller's whole scope; sending `""` or `"  "` is a
+	malformed request and is refused.
+	"""
+	try:
+		return optional_id(value, label)
+	except BlankIdentifier as exc:
+		raise frappe.ValidationError(str(exc)) from exc
+
+
 def assert_hospital(scope: Scope, hospital: str) -> str:
-	"""Refuse a hospital the caller is not attached to."""
-	if not hospital:
-		raise frappe.ValidationError("A hospital is required.")
+	"""Refuse a hospital the caller is not attached to.
+
+	The id is normalised first, so a blank or whitespace-only value is a 400
+	before any scope comparison happens, and ` H-1 ` is the same hospital as
+	`H-1` rather than a miss.
+	"""
+	hospital = clean_required_id(hospital, "hospital")
 
 	if not scope.allows(hospital):
 		# Same answer whether the hospital exists or merely is not theirs, so
@@ -97,8 +128,7 @@ def assert_hospital(scope: Scope, hospital: str) -> str:
 
 def assert_doctor(scope: Scope, doctor: str) -> dict:
 	"""Refuse a doctor outside the caller's hospitals; return the profile."""
-	if not doctor:
-		raise frappe.ValidationError("A doctor is required.")
+	doctor = clean_required_id(doctor, "doctor")
 
 	profile = directory_repo.get_doctor(doctor)
 	if not profile:
@@ -132,8 +162,7 @@ def assert_patient(scope: Scope, patient: str) -> str:
 	every restricted caller - belonging to no hospital is not the same as
 	belonging to yours.
 	"""
-	if not patient:
-		raise frappe.ValidationError("A patient is required.")
+	patient = clean_required_id(patient, "patient")
 
 	hospital = journey_repo.patient_hospital(patient)
 
