@@ -247,3 +247,21 @@ app_license = "mit"
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+
+# Nobody widens their own scope. Hospital Admin holds submit on Healthcare
+# Professional Profile and Sales User holds write on Hospital Facility, so the
+# roles the scope restricts can author the records that define it. The rules
+# live in cellos_backend.domain.selflink; these are the four events that can
+# introduce a link.
+doc_events = {
+	"Healthcare Professional Profile": {
+		"validate": "cellos_backend.services.guard.guard_profile",
+		"before_submit": "cellos_backend.services.guard.guard_profile",
+		"on_update_after_submit": "cellos_backend.services.guard.guard_profile",
+	},
+	"Hospital Facility": {
+		"validate": "cellos_backend.services.guard.guard_facility",
+		"before_submit": "cellos_backend.services.guard.guard_facility",
+		"on_update_after_submit": "cellos_backend.services.guard.guard_facility",
+	},
+}
