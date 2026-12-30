@@ -210,12 +210,27 @@ class TestForgotPassword(FrappeTestCase):
 			auth_api.forgot_password(user=ACTIVE_USER)
 			self.assertTrue(frappe.db.get_value("User", ACTIVE_USER, "reset_password_key"))
 
+	@staticmethod
+	def _clear_rate_limit(cmd, ip="198.51.100.7"):
+		"""Drop the Redis counter `frappe.rate_limit` keeps for this cmd+ip."""
+		frappe.cache.delete_value(f"rl:{cmd}:{ip}")
+
 	def test_requests_are_rate_limited_per_ip(self):
 		limit = frappe.get_system_settings("password_reset_limit") or 3
 		cmd = "cellos_backend.api.v1.auth.forgot_password"
 		frappe.form_dict.cmd = cmd
 		frappe.local.request_ip = "198.51.100.7"
-		frappe.cache.delete_value(frappe.cache.make_key(f"rl:{cmd}:198.51.100.7"))
+
+		# The counter lives in Redis with a one-hour window, and the class
+		# rollback only covers the database - so it has to be cleared by hand,
+		# both before (a previous run may have filled it) and after (so this
+		# run does not fail the next one).
+		#
+		# `delete_value` applies `make_key` itself, so the raw key is passed.
+		# Handing it an already-made key double-prefixes it and silently
+		# deletes nothing, which is what made this test pass once and then fail
+		# on every rerun.
+		self._clear_rate_limit(cmd)
 
 		outcomes = []
 		frappe.local.request = object()
@@ -227,6 +242,7 @@ class TestForgotPassword(FrappeTestCase):
 		finally:
 			del frappe.local.request
 			frappe.form_dict.pop("cmd", None)
+			self._clear_rate_limit(cmd)
 
 		self.assertEqual(outcomes[0], self.expected())
 		self.assertEqual(outcomes[-1]["ok"], False)
