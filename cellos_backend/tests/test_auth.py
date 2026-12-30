@@ -7,13 +7,54 @@ from cellos_backend.api.v1 import auth as auth_api
 from cellos_backend.api.v1 import health as health_api
 from cellos_backend.services import auth as auth_service
 
-ACTIVE_USER = "cellos.active@example.com"
-DISABLED_USER = "cellos.disabled@example.com"
-UNKNOWN_USER = "cellos.absent@example.com"
-OTHER_USER = "cellos.other@example.com"
+# These tests run against `site_local`, a real site with real accounts on it.
+# Every account they touch therefore carries the `tst-` prefix, and `make_user`
+# refuses to act on anything else - see `_assert_disposable`.
+#
+# `UNKNOWN_USER` is never created: its whole purpose is to be absent, which is
+# what proves an unknown address and a real one get the same answer.
+TST_PREFIX = "tst-"
+
+ACTIVE_USER = "tst-auth-active@example.com"
+DISABLED_USER = "tst-auth-disabled@example.com"
+UNKNOWN_USER = "tst-auth-absent@example.com"
+OTHER_USER = "tst-auth-other@example.com"
+
+#: What `test_returns_identity_of_session_user` expects to be displayed. Derived
+#: from the address the same way `make_user` derives it, so renaming an account
+#: cannot leave the assertion stale.
+ACTIVE_FULL_NAME = ACTIVE_USER.split("@")[0]
+
+
+class NotDisposable(Exception):
+	"""A test tried to create or delete an account it does not own."""
+
+
+def _assert_disposable(email):
+	"""Refuse any account that is not plainly ours to destroy.
+
+	`make_user` force-deletes before inserting, so a typo in a constant would
+	otherwise be enough to delete a real person's account on a live site. The
+	class cleanup would roll it back, but a force delete of a User is not
+	something to leave to a rollback: it cascades through linked documents, and
+	"we would have restored it" is not a safety property worth relying on.
+	"""
+	if not email.startswith(TST_PREFIX) or not email.endswith("@example.com"):
+		raise NotDisposable(
+			"test_auth will only create or delete %s*@example.com accounts; "
+			"%r is not one. These tests run on site_local." % (TST_PREFIX, email)
+		)
+	return email
 
 
 def make_user(email, enabled=True):
+	"""A disposable System Manager account, with no welcome mail."""
+	_assert_disposable(email)
+
+	# Belt and braces: no test in this module should ever send mail, whatever
+	# a document event decides to queue.
+	frappe.flags.mute_emails = True
+
 	if frappe.db.exists("User", email):
 		frappe.delete_doc("User", email, force=True, ignore_permissions=True)
 
@@ -27,6 +68,7 @@ def make_user(email, enabled=True):
 		}
 	)
 	doc.flags.no_welcome_mail = True
+	doc.flags.ignore_welcome_mail = True
 	doc.insert(ignore_permissions=True)
 
 	if not enabled:
@@ -82,7 +124,7 @@ class TestSession(FrappeTestCase):
 		self.assertTrue(result["ok"])
 		data = result["data"]
 		self.assertEqual(data["user"], ACTIVE_USER)
-		self.assertEqual(data["full_name"], "cellos.active")
+		self.assertEqual(data["full_name"], ACTIVE_FULL_NAME)
 		self.assertIn("System Manager", data["roles"])
 		self.assertEqual(data["roles"], sorted(data["roles"]))
 		self.assertTrue(data["csrf_token"])
